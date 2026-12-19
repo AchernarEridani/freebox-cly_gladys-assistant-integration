@@ -585,7 +585,7 @@ gladys.onSceneAction(SCENE_ACTIONS.REBOOT, async (fields) => {
 
 // --- Configuration updated by the user ---------------------------------------
 gladys.onConfigUpdated(async () => {
-  client.setFreeboxIp(config.freebox_ip);
+  client.setFreeboxIp(gladys.config.freebox_ip);
   logger.info('onConfigUpdated -> re-checking pairing');
   await publishDevicesIfPaired().catch((e) =>
     logger.error('Re-publish after config update failed', e),
