@@ -74,8 +74,18 @@
     {
       "key": "freebox_ip",
       "type": "string",
-      "label": { "en": "Freebox IP address", "fr": "Adresse IP de la Freebox" },
-      "placeholder": { "en": "192.168.1.254", "fr": "192.168.1.254" }
+      "label": {
+        "en": "Freebox IP address",
+        "fr": "Adresse IP de la Freebox",
+        "de": "IP-Adresse der Freebox",
+        "es": "Dirección IP de la Freebox"
+      },
+      "placeholder": {
+        "en": "192.168.1.254",
+        "fr": "192.168.1.254",
+        "de": "192.168.1.254",
+        "es": "192.168.1.254"
+      }
     }
   ],
   "actions": [
