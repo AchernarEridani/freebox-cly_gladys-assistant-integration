@@ -71,7 +71,7 @@ import { createShutterCheck } from './src/shutterCheck.js';
 import { t, all } from './src/i18n.js';
 
 const gladys = new GladysIntegration();
-const client = new FreeboxClient();
+const client = new FreeboxClient({ freeboxIp: gladys.config.freebox_ip });
 
 // How far back the box chart looks, which page the network list shows.
 const views = createViewStore();
@@ -585,6 +585,7 @@ gladys.onSceneAction(SCENE_ACTIONS.REBOOT, async (fields) => {
 
 // --- Configuration updated by the user ---------------------------------------
 gladys.onConfigUpdated(async () => {
+  client.setFreeboxIp(config.freebox_ip);
   logger.info('onConfigUpdated -> re-checking pairing');
   await publishDevicesIfPaired().catch((e) =>
     logger.error('Re-publish after config update failed', e),

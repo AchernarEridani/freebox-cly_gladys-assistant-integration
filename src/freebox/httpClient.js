@@ -10,6 +10,7 @@
 import https from 'node:https';
 import tls from 'node:tls';
 import { FREEBOX_CA_CERTS } from './constants.js';
+import { createFreeboxLookup, normalizeFreeboxIp } from './setHost.js';
 
 // Free's certificates name the box under its own domain (`xxxx.fbxos.fr`) and,
 // on current firmwares, as `mafreebox.freebox.fr` too. Accept either: the
@@ -47,8 +48,32 @@ export const FREEBOX_TLS_OPTIONS = {
   checkServerIdentity: checkFreeboxIdentity,
 };
 
-// Reuse a single agent across requests: keep-alive + Free's root CAs.
-const agent = new https.Agent({ ...FREEBOX_TLS_OPTIONS, keepAlive: true });
+// Reuse one agent per forced IP across requests: keep-alive + Free's root CAs.
+// The '' key is the regular agent (normal DNS resolution of the Freebox name).
+const agents = new Map();
+
+/**
+ * Agent to use for a given Freebox IP. With an IP, `mafreebox.freebox.fr` is
+ * resolved to it (see setHost.js); without one, the regular DNS is used.
+ * @param {string|null} [freeboxIp] - IP forced by the user, if any.
+ * @returns {https.Agent} The shared agent for that IP.
+ * @example
+ * const agent = agentFor('192.168.1.254');
+ */
+export function agentFor(freeboxIp) {
+  const ip = normalizeFreeboxIp(freeboxIp) || '';
+  if (!agents.has(ip)) {
+    agents.set(
+      ip,
+      new https.Agent({
+        ...FREEBOX_TLS_OPTIONS,
+        keepAlive: true,
+        ...(ip ? { lookup: createFreeboxLookup(ip) } : {}),
+      }),
+    );
+  }
+  return agents.get(ip);
+}
 
 /**
  * Perform an HTTPS request to the Freebox and parse the JSON response.
@@ -58,11 +83,19 @@ const agent = new https.Agent({ ...FREEBOX_TLS_OPTIONS, keepAlive: true });
  * @param {object} [options.headers] - Extra request headers.
  * @param {object|string} [options.data] - Request body (JSON-encoded if object).
  * @param {number} [options.timeout] - Request timeout in ms (default 10000).
+ * @param {string|null} [options.freeboxIp] - IP address forced for `mafreebox.freebox.fr`.
  * @returns {Promise<{ status: number, data: any }>} Parsed response.
  * @example
  * await freeboxRequest({ url: 'https://mafreebox.freebox.fr/api/v8/login/' });
  */
-export function freeboxRequest({ url, method = 'GET', headers = {}, data, timeout = 10000 }) {
+export function freeboxRequest({
+  url,
+  method = 'GET',
+  headers = {},
+  data,
+  timeout = 10000,
+  freeboxIp = null,
+}) {
   return new Promise((resolve, reject) => {
     let body;
     const finalHeaders = { ...headers };
@@ -72,6 +105,7 @@ export function freeboxRequest({ url, method = 'GET', headers = {}, data, timeou
       finalHeaders['Content-Length'] = Buffer.byteLength(body);
     }
 
+    const agent = agentFor(freeboxIp);
     const request = https.request(url, { method, headers: finalHeaders, agent, timeout }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));

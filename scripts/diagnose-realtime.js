@@ -25,8 +25,18 @@
 
 import crypto from 'node:crypto';
 import https from 'node:https';
-import { freeboxRequest, FREEBOX_TLS_OPTIONS } from '../src/freebox/httpClient.js';
+import {
+  freeboxRequest as rawFreeboxRequest,
+  FREEBOX_TLS_OPTIONS,
+} from '../src/freebox/httpClient.js';
+import { createFreeboxLookup, normalizeFreeboxIp } from '../src/freebox/setHost.js';
 import { FREEBOX_LOCAL_URL, APP_IDENTITY } from '../src/freebox/constants.js';
+
+// Optional: FREEBOX_IP=192.168.1.254 node scripts/diagnose-realtime.js ...
+// forces the resolution of mafreebox.freebox.fr, like the `freebox_ip` field
+// of the integration configuration.
+const FREEBOX_IP = normalizeFreeboxIp(process.env.FREEBOX_IP);
+const freeboxRequest = (options) => rawFreeboxRequest({ ...options, freeboxIp: FREEBOX_IP });
 
 const [, , tokenOrFlag, ...nodeArgs] = process.argv;
 const PAIRING_MODE = tokenOrFlag === '--pair';
@@ -302,6 +312,7 @@ function listenWebsocket(baseApiUrl, sessionToken, events, { runForMs, quiet = f
   return new Promise((resolve) => {
     const request = https.request(wsUrl, {
       ...FREEBOX_TLS_OPTIONS,
+      ...(FREEBOX_IP ? { lookup: createFreeboxLookup(FREEBOX_IP) } : {}),
       headers: {
         Connection: 'Upgrade',
         Upgrade: 'websocket',

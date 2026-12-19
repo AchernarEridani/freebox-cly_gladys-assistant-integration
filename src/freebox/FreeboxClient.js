@@ -15,6 +15,7 @@
 import crypto from 'node:crypto';
 import { createLogger } from '@gladysassistant/integration-sdk';
 import { freeboxRequest, isTokenExpired } from './httpClient.js';
+import { normalizeFreeboxIp } from './setHost.js';
 import { FREEBOX_LOCAL_URL, APP_IDENTITY, PLAYER } from './constants.js';
 
 const logger = createLogger({ name: 'freebox-client' });
@@ -41,7 +42,17 @@ function asArray(result) {
 }
 
 export class FreeboxClient {
-  constructor() {
+  /**
+   * @param {object} [options] - Options.
+   * @param {string} [options.freeboxIp] - IP address forced for
+   * `mafreebox.freebox.fr` (config key `freebox_ip`); empty = regular DNS.
+   * @example
+   * const client = new FreeboxClient({ freeboxIp: '192.168.1.254' });
+   */
+  constructor({ freeboxIp } = {}) {
+    // IP the name `mafreebox.freebox.fr` is resolved to, null = regular DNS.
+    this.freeboxIp = null;
+    this.applyFreeboxIp(freeboxIp);
     // Resolved by discover(): e.g. "https://mafreebox.freebox.fr/api/v8".
     this.baseApiUrl = null;
     // Current session token, refreshed lazily / on expiry.
@@ -54,6 +65,54 @@ export class FreeboxClient {
   }
 
   /**
+   * Validate and store the forced IP. An invalid value is ignored (regular
+   * DNS) rather than breaking every request.
+   * @param {any} value - Raw value of the `freebox_ip` config field.
+   * @returns {boolean} True when the stored IP changed.
+   * @example
+   * client.applyFreeboxIp('192.168.1.254');
+   */
+  applyFreeboxIp(value) {
+    const raw = typeof value === 'string' ? value.trim() : '';
+    const next = normalizeFreeboxIp(raw);
+    if (raw && !next) {
+      logger.warn(`Freebox IP "${raw}" is not a valid IP address, using the regular DNS instead`);
+    }
+    if (next === this.freeboxIp) {
+      return false;
+    }
+    this.freeboxIp = next;
+    return true;
+  }
+
+  /**
+   * Change the forced IP (configuration changed in Gladys). Drops the
+   * discovery, the session and the shared reading, which belong to the old
+   * address.
+   * @param {any} value - Raw value of the `freebox_ip` config field.
+   * @example
+   * client.setFreeboxIp(config.freebox_ip);
+   */
+  setFreeboxIp(value) {
+    if (this.applyFreeboxIp(value)) {
+      this.baseApiUrl = null;
+      this.reset();
+    }
+  }
+
+  /**
+   * Every HTTP call of the client goes through here, so the forced IP applies
+   * to all of them.
+   * @param {object} options - See freeboxRequest().
+   * @returns {Promise<{ status: number, data: any }>} Freebox response.
+   * @example
+   * await client.http({ url: 'https://mafreebox.freebox.fr/api_version' });
+   */
+  http(options) {
+    return freeboxRequest({ ...options, freeboxIp: this.freeboxIp });
+  }
+
+  /**
    * Discover the Freebox on the local network and resolve the versioned API
    * base URL. Idempotent: safe to call before every operation.
    * @returns {Promise<object>} The Freebox api_version payload.
@@ -61,7 +120,7 @@ export class FreeboxClient {
    * await client.discover();
    */
   async discover() {
-    const { status, data } = await freeboxRequest({ url: `${FREEBOX_LOCAL_URL}/api_version` });
+    const { status, data } = await this.http({ url: `${FREEBOX_LOCAL_URL}/api_version` });
     if (status !== 200 || !data || !data.api_base_url || !data.api_version) {
       throw new Error(`Freebox not found on the local network (check ${FREEBOX_LOCAL_URL})`);
     }
@@ -87,7 +146,7 @@ export class FreeboxClient {
    */
   async requestAuthorization() {
     await this.ensureDiscovered();
-    const { data } = await freeboxRequest({
+    const { data } = await this.http({
       method: 'POST',
       url: `${this.baseApiUrl}/login/authorize/`,
       data: APP_IDENTITY,
@@ -159,7 +218,7 @@ export class FreeboxClient {
    * const { data } = await client.pollAuthorization(42);
    */
   async pollAuthorization(trackId) {
-    return freeboxRequest({ url: `${this.baseApiUrl}/login/authorize/${trackId}` });
+    return this.http({ url: `${this.baseApiUrl}/login/authorize/${trackId}` });
   }
 
   /**
@@ -197,7 +256,7 @@ export class FreeboxClient {
     await this.ensureDiscovered();
 
     // 1) Get the current challenge.
-    const challengeResponse = await freeboxRequest({ url: `${this.baseApiUrl}/login/` });
+    const challengeResponse = await this.http({ url: `${this.baseApiUrl}/login/` });
     const challenge =
       challengeResponse.data &&
       challengeResponse.data.result &&
@@ -210,7 +269,7 @@ export class FreeboxClient {
     const password = crypto.createHmac('sha1', appToken).update(challenge).digest('hex');
 
     // 3) Open the session.
-    const sessionResponse = await freeboxRequest({
+    const sessionResponse = await this.http({
       method: 'POST',
       url: `${this.baseApiUrl}/login/session/`,
       data: { app_id: APP_IDENTITY.app_id, password },
@@ -250,7 +309,7 @@ export class FreeboxClient {
     }
 
     const run = () =>
-      freeboxRequest({
+      this.http({
         ...options,
         url: `${this.baseApiUrl}${options.path}`,
         headers: { ...options.headers, 'X-Fbx-App-Auth': this.sessionToken },
