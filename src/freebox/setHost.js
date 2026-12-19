@@ -4,7 +4,7 @@
 // The FREEBOX_HOST variable take the value of the "freboxIp" parameter
 // defined in configuration file "gladys-assistant-integration.json"
 // (see section key "freebox_ip" in "config_schema" section).
-// --------------------------
+//
 // It forces the application to use the IP address wanted by the user
 // and not the default one provided by Free.
 // ---------------------------------------------------------------------
